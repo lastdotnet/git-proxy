@@ -29,17 +29,7 @@ id_ed25519*
 credentials.csv
 aws-credentials*
 
-# GCP / Google Cloud
-*.json
-!package.json
-!package-lock.json
-!tsconfig*.json
-!proxy.config.json
-!config.schema.json
-!.secrets.baseline
-!cypress.json
-!commitlint.config.json
-!eslint.config.json
+# GCP / Google Cloud service account credentials
 serviceaccount*.json
 *-service-account.json
 gcloud-credentials.json
