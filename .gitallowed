@@ -1,0 +1,9 @@
+# AWS Example Keys - Official AWS test/example credentials
+# These are intentionally used in tests and documentation
+# See: https://docs.aws.amazon.com/IAM/latest/UserGuide/id_credentials_access-keys.html
+AKIAIOSFODNN7EXAMPLE  # pragma: allowlist secret
+AKIAIOSFODNN8EXAMPLE  # pragma: allowlist secret
+wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY  # pragma: allowlist secret
+
+# Test fixture patterns (used in unit tests)
+test/processors/scanDiff.test.ts:.*AKIA.*EXAMPLE

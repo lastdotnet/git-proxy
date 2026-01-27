@@ -1,3 +1,96 @@
+# =============================================================================
+# SECRETS & CREDENTIALS - NEVER COMMIT THESE
+# =============================================================================
+
+# Environment files with secrets
+.env
+.env.*
+!.env.example
+!.env.development
+!.env.production
+.envrc
+*.local.env
+
+# Private keys & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+id_rsa*
+id_dsa*
+id_ecdsa*
+id_ed25519*
+*.pub
+
+# AWS credentials
+.aws/credentials
+credentials.csv
+aws-credentials*
+
+# GCP / Google Cloud
+*.json
+!package.json
+!package-lock.json
+!tsconfig*.json
+!proxy.config.json
+!config.schema.json
+!.secrets.baseline
+!cypress.json
+!commitlint.config.json
+!eslint.config.json
+serviceaccount*.json
+*-service-account.json
+gcloud-credentials.json
+
+# Azure
+.azure/
+azure-credentials*
+
+# Terraform state (contains secrets)
+*.tfstate
+*.tfstate.*
+.terraform/
+
+# Kubernetes secrets
+*-secret.yaml
+*-secret.yml
+
+# Docker secrets
+.docker/config.json
+
+# SSH
+.ssh/
+known_hosts
+
+# Password files
+*.password
+*.passwd
+*passwords*
+*.secret
+*.secrets
+
+# Token files
+*.token
+*_token
+*-token
+
+# API keys
+*.apikey
+*apikeys*
+
+# Vault / secrets managers
+.vault-token
+vault.json
+
+# Detect-secrets baseline (keep this one)
+# .secrets.baseline is allowed
+
+# =============================================================================
+# LOGS & RUNTIME
+# =============================================================================
+
 # Logs
 .logs
 .vscode
