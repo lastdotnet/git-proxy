@@ -7,6 +7,8 @@ import { exec as writePack } from './writePack';
 import { exec as getDiff } from './getDiff';
 import { exec as checkHiddenCommits } from './checkHiddenCommits';
 import { exec as gitleaks } from './gitleaks';
+import { exec as detectSecrets } from './detectSecrets';
+import { exec as gitSecrets } from './gitSecrets';
 import { exec as scanDiff } from './scanDiff';
 import { exec as blockForAuth } from './blockForAuth';
 import { exec as checkIfWaitingAuth } from './checkIfWaitingAuth';
@@ -26,6 +28,8 @@ export {
   getDiff,
   checkHiddenCommits,
   gitleaks,
+  detectSecrets,
+  gitSecrets,
   scanDiff,
   blockForAuth,
   checkIfWaitingAuth,

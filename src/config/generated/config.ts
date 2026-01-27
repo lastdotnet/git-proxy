@@ -117,6 +117,16 @@ export interface API {
    */
   gitleaks?: Gitleaks;
   /**
+   * Configuration for the detect-secrets
+   * [https://github.com/Yelp/detect-secrets](https://github.com/Yelp/detect-secrets) plugin
+   */
+  detectSecrets?: DetectSecrets;
+  /**
+   * Configuration for the git-secrets
+   * [https://github.com/awslabs/git-secrets](https://github.com/awslabs/git-secrets) plugin
+   */
+  gitSecrets?: GitSecrets;
+  /**
    * Configuration used in conjunction with ActiveDirectory auth, which relates to a REST API
    * used to check user group membership, as opposed to direct querying via LDAP.<br />If this
    * configuration is set direct querying of group membership via LDAP will be disabled.
@@ -133,6 +143,22 @@ export interface Gitleaks {
   enabled?: boolean;
   ignoreGitleaksAllow?: boolean;
   noColor?: boolean;
+  [property: string]: any;
+}
+
+export interface DetectSecrets {
+  enabled?: boolean;
+  excludeLines?: string;
+  excludeFiles?: string;
+  excludeSecrets?: string;
+  [property: string]: any;
+}
+
+export interface GitSecrets {
+  enabled?: boolean;
+  registerAws?: boolean;
+  customPatterns?: string[];
+  allowedPatterns?: string[];
   [property: string]: any;
 }
 
@@ -787,6 +813,8 @@ const typeMap: any = {
   API: o(
     [
       { json: 'gitleaks', js: 'gitleaks', typ: u(undefined, r('Gitleaks')) },
+      { json: 'detectSecrets', js: 'detectSecrets', typ: u(undefined, r('DetectSecrets')) },
+      { json: 'gitSecrets', js: 'gitSecrets', typ: u(undefined, r('GitSecrets')) },
       { json: 'ls', js: 'ls', typ: u(undefined, r('Ls')) },
     ],
     false,
@@ -797,6 +825,24 @@ const typeMap: any = {
       { json: 'enabled', js: 'enabled', typ: u(undefined, true) },
       { json: 'ignoreGitleaksAllow', js: 'ignoreGitleaksAllow', typ: u(undefined, true) },
       { json: 'noColor', js: 'noColor', typ: u(undefined, true) },
+    ],
+    'any',
+  ),
+  DetectSecrets: o(
+    [
+      { json: 'enabled', js: 'enabled', typ: u(undefined, true) },
+      { json: 'excludeLines', js: 'excludeLines', typ: u(undefined, '') },
+      { json: 'excludeFiles', js: 'excludeFiles', typ: u(undefined, '') },
+      { json: 'excludeSecrets', js: 'excludeSecrets', typ: u(undefined, '') },
+    ],
+    'any',
+  ),
+  GitSecrets: o(
+    [
+      { json: 'enabled', js: 'enabled', typ: u(undefined, true) },
+      { json: 'registerAws', js: 'registerAws', typ: u(undefined, true) },
+      { json: 'customPatterns', js: 'customPatterns', typ: u(undefined, a('')) },
+      { json: 'allowedPatterns', js: 'allowedPatterns', typ: u(undefined, a('')) },
     ],
     'any',
   ),
