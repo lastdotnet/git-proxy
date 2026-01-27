@@ -1,41 +1,15 @@
 import { Action, Step } from '../../actions';
 import { getAPIs } from '../../../config';
-import { spawn } from 'node:child_process';
+import {
+  runCommand,
+  validateCommitHash,
+  sanitizeRepoPath,
+  sanitizeRegexParam,
+  filterExistingFiles,
+  sanitizeFilenames,
+} from './securityUtils';
 
 const EXIT_CODE_SECRETS_FOUND = 1;
-
-function runCommand(
-  cwd: string,
-  command: string,
-  args: readonly string[] = [],
-): Promise<{
-  exitCode: number | null;
-  stdout: string;
-  stderr: string;
-}> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, shell: true });
-
-    let stdout = '';
-    let stderr = '';
-
-    child.stdout.on('data', (data) => {
-      stdout += data?.toString() ?? '';
-    });
-
-    child.stderr.on('data', (data) => {
-      stderr += data?.toString() ?? '';
-    });
-
-    child.on('close', (exitCode) => {
-      resolve({ exitCode, stdout, stderr });
-    });
-
-    child.on('error', (err) => {
-      reject(err);
-    });
-  });
-}
 
 type ConfigOptions = {
   enabled: boolean;
@@ -75,15 +49,15 @@ const getPluginConfig = (): ConfigOptions => {
         : DEFAULT_CONFIG.enabled,
     excludeLines:
       typeof detectSecretsConfig.excludeLines === 'string'
-        ? detectSecretsConfig.excludeLines
+        ? sanitizeRegexParam(detectSecretsConfig.excludeLines)
         : DEFAULT_CONFIG.excludeLines,
     excludeFiles:
       typeof detectSecretsConfig.excludeFiles === 'string'
-        ? detectSecretsConfig.excludeFiles
+        ? sanitizeRegexParam(detectSecretsConfig.excludeFiles)
         : DEFAULT_CONFIG.excludeFiles,
     excludeSecrets:
       typeof detectSecretsConfig.excludeSecrets === 'string' // pragma: allowlist secret
-        ? detectSecretsConfig.excludeSecrets
+        ? sanitizeRegexParam(detectSecretsConfig.excludeSecrets)
         : DEFAULT_CONFIG.excludeSecrets,
   };
 };
@@ -109,13 +83,29 @@ const exec = async (req: any, action: Action): Promise<Action> => {
   }
 
   const { commitFrom, commitTo } = action;
-  const workingDir = `${action.proxyGitPath}/${action.repoName}`;
+
+  if (!validateCommitHash(commitFrom) || !validateCommitHash(commitTo)) {
+    step.setError('Invalid commit hashes detected');
+    action.error = true;
+    action.addStep(step);
+    return action;
+  }
+
+  const workingDir = sanitizeRepoPath(action.proxyGitPath, action.repoName);
+  if (!workingDir) {
+    step.setError('Invalid repository path detected');
+    action.error = true;
+    action.addStep(step);
+    return action;
+  }
+
   console.log(`Scanning range with detect-secrets: ${commitFrom}:${commitTo}`, workingDir);
 
   try {
     const gitDiff = await runCommand(workingDir, 'git', [
       'diff',
       '--name-only',
+      '--diff-filter=ACMRT',
       `${commitFrom}..${commitTo}`,
     ]);
 
@@ -123,19 +113,27 @@ const exec = async (req: any, action: Action): Promise<Action> => {
       throw new Error('failed to get changed files');
     }
 
-    const changedFiles = gitDiff.stdout.trim().split('\n').filter((f) => f.length > 0);
+    const rawFiles = gitDiff.stdout.trim().split('\n').filter((f) => f.length > 0);
+    const sanitizedFiles = sanitizeFilenames(rawFiles);
+    const changedFiles = await filterExistingFiles(workingDir, sanitizedFiles);
+
     if (changedFiles.length === 0) {
       console.log('no files changed, skipping detect-secrets scan');
       action.addStep(step);
       return action;
     }
 
-    const detectSecretsArgs = [
-      config.excludeLines ? `--exclude-lines '${config.excludeLines}'` : undefined,
-      config.excludeFiles ? `--exclude-files '${config.excludeFiles}'` : undefined,
-      config.excludeSecrets ? `--exclude-secrets '${config.excludeSecrets}'` : undefined,
-      ...changedFiles,
-    ].filter((v): v is string => typeof v === 'string');
+    const detectSecretsArgs: string[] = [];
+    if (config.excludeLines) {
+      detectSecretsArgs.push('--exclude-lines', config.excludeLines);
+    }
+    if (config.excludeFiles) {
+      detectSecretsArgs.push('--exclude-files', config.excludeFiles);
+    }
+    if (config.excludeSecrets) {
+      detectSecretsArgs.push('--exclude-secrets', config.excludeSecrets);
+    }
+    detectSecretsArgs.push(...changedFiles);
 
     const result = await runCommand(workingDir, 'detect-secrets-hook', detectSecretsArgs);
 

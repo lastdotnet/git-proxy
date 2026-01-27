@@ -1,39 +1,13 @@
 import { Action, Step } from '../../actions';
 import { getAPIs } from '../../../config';
-import { spawn } from 'node:child_process';
-
-function runCommand(
-  cwd: string,
-  command: string,
-  args: readonly string[] = [],
-): Promise<{
-  exitCode: number | null;
-  stdout: string;
-  stderr: string;
-}> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, shell: true });
-
-    let stdout = '';
-    let stderr = '';
-
-    child.stdout.on('data', (data) => {
-      stdout += data?.toString() ?? '';
-    });
-
-    child.stderr.on('data', (data) => {
-      stderr += data?.toString() ?? '';
-    });
-
-    child.on('close', (exitCode) => {
-      resolve({ exitCode, stdout, stderr });
-    });
-
-    child.on('error', (err) => {
-      reject(err);
-    });
-  });
-}
+import {
+  runCommand,
+  validateCommitHash,
+  sanitizeRepoPath,
+  filterExistingFiles,
+  sanitizeFilenames,
+  sanitizeRegexParam,
+} from './securityUtils';
 
 type ConfigOptions = {
   enabled: boolean;
@@ -66,6 +40,13 @@ const getPluginConfig = (): ConfigOptions => {
     return DEFAULT_CONFIG;
   }
 
+  const sanitizePatterns = (patterns: unknown[]): string[] => {
+    return patterns
+      .filter((p): p is string => typeof p === 'string')
+      .map((p) => sanitizeRegexParam(p))
+      .filter((p): p is string => p !== undefined);
+  };
+
   return {
     enabled:
       typeof gitSecretsConfig.enabled === 'boolean'
@@ -76,10 +57,10 @@ const getPluginConfig = (): ConfigOptions => {
         ? gitSecretsConfig.registerAws
         : DEFAULT_CONFIG.registerAws,
     customPatterns: Array.isArray(gitSecretsConfig.customPatterns)
-      ? gitSecretsConfig.customPatterns.filter((p): p is string => typeof p === 'string')
+      ? sanitizePatterns(gitSecretsConfig.customPatterns)
       : DEFAULT_CONFIG.customPatterns,
     allowedPatterns: Array.isArray(gitSecretsConfig.allowedPatterns)
-      ? gitSecretsConfig.allowedPatterns.filter((p): p is string => typeof p === 'string')
+      ? sanitizePatterns(gitSecretsConfig.allowedPatterns)
       : DEFAULT_CONFIG.allowedPatterns,
   };
 };
@@ -105,27 +86,55 @@ const exec = async (req: any, action: Action): Promise<Action> => {
   }
 
   const { commitFrom, commitTo } = action;
-  const workingDir = `${action.proxyGitPath}/${action.repoName}`;
+
+  if (!validateCommitHash(commitFrom) || !validateCommitHash(commitTo)) {
+    step.setError('Invalid commit hashes detected');
+    action.error = true;
+    action.addStep(step);
+    return action;
+  }
+
+  const workingDir = sanitizeRepoPath(action.proxyGitPath, action.repoName);
+  if (!workingDir) {
+    step.setError('Invalid repository path detected');
+    action.error = true;
+    action.addStep(step);
+    return action;
+  }
+
   console.log(`Scanning range with git-secrets: ${commitFrom}:${commitTo}`, workingDir);
 
   try {
-    await runCommand(workingDir, 'git', ['secrets', '--install', '-f']);
+    const installResult = await runCommand(workingDir, 'git', ['secrets', '--install', '-f']);
+    if (installResult.exitCode !== 0) {
+      throw new Error('failed to install git-secrets hooks');
+    }
 
     if (config.registerAws) {
-      await runCommand(workingDir, 'git', ['secrets', '--register-aws']);
+      const awsResult = await runCommand(workingDir, 'git', ['secrets', '--register-aws']);
+      if (awsResult.exitCode !== 0) {
+        console.warn('failed to register AWS patterns, continuing...');
+      }
     }
 
     for (const pattern of config.customPatterns) {
-      await runCommand(workingDir, 'git', ['secrets', '--add', pattern]);
+      const addResult = await runCommand(workingDir, 'git', ['secrets', '--add', pattern]);
+      if (addResult.exitCode !== 0) {
+        console.warn(`failed to add custom pattern: ${pattern}`);
+      }
     }
 
     for (const pattern of config.allowedPatterns) {
-      await runCommand(workingDir, 'git', ['secrets', '--add', '--allowed', pattern]);
+      const addResult = await runCommand(workingDir, 'git', ['secrets', '--add', '--allowed', pattern]);
+      if (addResult.exitCode !== 0) {
+        console.warn(`failed to add allowed pattern: ${pattern}`);
+      }
     }
 
     const gitDiff = await runCommand(workingDir, 'git', [
       'diff',
       '--name-only',
+      '--diff-filter=ACMRT',
       `${commitFrom}..${commitTo}`,
     ]);
 
@@ -133,7 +142,10 @@ const exec = async (req: any, action: Action): Promise<Action> => {
       throw new Error('failed to get changed files');
     }
 
-    const changedFiles = gitDiff.stdout.trim().split('\n').filter((f) => f.length > 0);
+    const rawFiles = gitDiff.stdout.trim().split('\n').filter((f) => f.length > 0);
+    const sanitizedFiles = sanitizeFilenames(rawFiles);
+    const changedFiles = await filterExistingFiles(workingDir, sanitizedFiles);
+
     if (changedFiles.length === 0) {
       console.log('no files changed, skipping git-secrets scan');
       action.addStep(step);

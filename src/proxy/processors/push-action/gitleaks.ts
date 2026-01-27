@@ -1,43 +1,14 @@
 import { Action, Step } from '../../actions';
 import { getAPIs } from '../../../config';
-import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import { PathLike } from 'node:fs';
+import {
+  runCommand,
+  validateCommitHash,
+  sanitizeRepoPath,
+} from './securityUtils';
 
 const EXIT_CODE = 99;
-
-function runCommand(
-  cwd: string,
-  command: string,
-  args: readonly string[] = [],
-): Promise<{
-  exitCode: number | null;
-  stdout: string;
-  stderr: string;
-}> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, shell: true });
-
-    let stdout = '';
-    let stderr = '';
-
-    child.stdout.on('data', (data) => {
-      stdout += data?.toString() ?? '';
-    });
-
-    child.stderr.on('data', (data) => {
-      stderr += data?.toString() ?? '';
-    });
-
-    child.on('close', (exitCode) => {
-      resolve({ exitCode, stdout, stderr });
-    });
-
-    child.on('error', (err) => {
-      reject(err);
-    });
-  });
-}
 
 type ConfigOptions = {
   enabled: boolean;
@@ -47,8 +18,6 @@ type ConfigOptions = {
 };
 
 const DEFAULT_CONFIG: ConfigOptions = {
-  // adding gitleaks into main git-proxy for now as default off
-  // in the future will likely be moved to a plugin where it'll be default on
   enabled: false,
   ignoreGitleaksAllow: true,
   noColor: false,
@@ -95,7 +64,6 @@ const getPluginConfig = async (): Promise<ConfigOptions> => {
     }
   }
 
-  // TODO: integrate zod
   return {
     enabled:
       typeof gitleaksConfig.enabled === 'boolean' ? gitleaksConfig.enabled : DEFAULT_CONFIG.enabled,
@@ -130,7 +98,22 @@ const exec = async (req: any, action: Action): Promise<Action> => {
   }
 
   const { commitFrom, commitTo } = action;
-  const workingDir = `${action.proxyGitPath}/${action.repoName}`;
+
+  if (!validateCommitHash(commitFrom) || !validateCommitHash(commitTo)) {
+    step.setError('Invalid commit hashes detected');
+    action.error = true;
+    action.addStep(step);
+    return action;
+  }
+
+  const workingDir = sanitizeRepoPath(action.proxyGitPath, action.repoName);
+  if (!workingDir) {
+    step.setError('Invalid repository path detected');
+    action.error = true;
+    action.addStep(step);
+    return action;
+  }
+
   console.log(`Scanning range with gitleaks: ${commitFrom}:${commitTo}`, workingDir);
 
   try {
@@ -144,30 +127,36 @@ const exec = async (req: any, action: Action): Promise<Action> => {
     }
     const rootCommit = gitRootCommit.stdout.trim();
 
-    const gitleaksArgs = [
+    if (!validateCommitHash(rootCommit)) {
+      throw new Error('invalid root commit hash');
+    }
+
+    const logOpts = `--first-parent ${rootCommit === commitFrom ? rootCommit : `${commitFrom}^`}..${commitTo}`;
+
+    const gitleaksArgs: string[] = [
       `--exit-code=${EXIT_CODE}`,
       '--platform=none',
-      config.configPath ? `--config=${config.configPath}` : undefined, // allow for custom config
-      config.ignoreGitleaksAllow ? '--ignore-gitleaks-allow' : undefined, // force scanning for security
-      '--no-banner', // reduce git-proxy error output
-      config.noColor ? '--no-color' : undefined, // colour output should appear properly in the console
-      '--redact', // avoid printing the contents
-      '--verbose',
-      'git',
-      // not using --no-merges to be sure we're scanning the diff
-      // only add ^ if the commitFrom isn't the repo's rootCommit
-      `--log-opts='--first-parent ${rootCommit === commitFrom ? rootCommit : `${commitFrom}^`}..${commitTo}'`,
-    ].filter((v) => typeof v === 'string');
+    ];
+
+    if (config.configPath) {
+      gitleaksArgs.push(`--config=${config.configPath}`);
+    }
+    if (config.ignoreGitleaksAllow) {
+      gitleaksArgs.push('--ignore-gitleaks-allow');
+    }
+    gitleaksArgs.push('--no-banner');
+    if (config.noColor) {
+      gitleaksArgs.push('--no-color');
+    }
+    gitleaksArgs.push('--redact', '--verbose', 'git', `--log-opts=${logOpts}`);
+
     const gitleaks = await runCommand(workingDir, 'gitleaks', gitleaksArgs);
 
     if (gitleaks.exitCode !== 0) {
-      // any failure
       step.error = true;
       if (gitleaks.exitCode !== EXIT_CODE) {
         step.setError('failed to run gitleaks, please contact an administrator\n');
       } else {
-        // exit code matched our gitleaks findings exit code
-        // newline prefix to avoid tab indent at the start
         step.setError('\n' + gitleaks.stdout + gitleaks.stderr);
       }
     } else {
