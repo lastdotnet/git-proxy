@@ -1,1 +1,15 @@
+# Check for files that should be ignored but are staged
+# --no-index ensures we catch already-tracked files that match .gitignore patterns
+ignored_staged=$(git diff --cached --name-only | git check-ignore --no-index --stdin 2>/dev/null || true)
+if [ -n "$ignored_staged" ]; then
+  echo "ERROR: The following staged files match .gitignore patterns:"
+  echo "$ignored_staged" | sed 's/^/  /'
+  echo ""
+  echo "These files should not be committed. Either:"
+  echo "  1. Unstage them: git reset HEAD <file>"
+  echo "  2. Remove them from tracking: git rm --cached <file>"
+  exit 1
+fi
+
+pre-commit run --show-diff-on-failure || exit 1
 npx lint-staged
