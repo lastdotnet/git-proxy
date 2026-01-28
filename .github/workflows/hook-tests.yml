@@ -1,0 +1,33 @@
+name: Hook Tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'hooks/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - 'hooks/**'
+
+jobs:
+  test-pre-receive-hook:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Harden Runner
+        uses: step-security/harden-runner@df199fb7be9f65074067a9eb93f12bb4c5547cf2 # ratchet:step-security/harden-runner@v2.13.3
+        with:
+          egress-policy: audit
+
+      - uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8 # ratchet:actions/checkout@v6.0.1
+
+      - name: Install ripgrep
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ripgrep
+
+      - name: Run pre-receive secrets hook tests
+        run: |
+          chmod +x hooks/test-pre-receive-secrets.sh
+          hooks/test-pre-receive-secrets.sh
