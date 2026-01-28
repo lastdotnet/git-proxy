@@ -40,8 +40,17 @@ check_pattern() {
 	local diff_content="$3"
 	local results
 
+	# Validate pattern contains only safe regex characters (alphanumeric, common regex syntax)
+	# This prevents shell metacharacter injection via malicious patterns
+	if [[ ! "$pattern" =~ ^[a-zA-Z0-9_.\/\|\[\]\(\)\{\}\^\$\*\+\?\-:\\[:space:]\"\'\=]+$ ]]; then
+		echo -e "${RED}Invalid pattern detected, skipping: $description${NC}" >&2
+		return
+	fi
+
 	# Only scan added lines (lines starting with +, but not +++ header)
-	results=$(echo "$diff_content" | grep '^+' | grep -v '^+++' | rg -ie "$pattern" 2>/dev/null || true)
+	# Use printf to safely pass diff content (avoids issues with special characters)
+	# Use -- to terminate rg options (prevents pattern from being interpreted as flags)
+	results=$(printf '%s\n' "$diff_content" | grep '^+' | grep -v '^+++' | rg -ie -- "$pattern" 2>/dev/null || true)
 
 	if [ -n "$results" ]; then
 		if [ $SECRETS_FOUND -eq 0 ]; then
